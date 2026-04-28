@@ -14,6 +14,12 @@ class StorageService {
   }
 
   async _init() {
+    try {
+      if (navigator?.storage?.persist) await navigator.storage.persist()
+    } catch {
+      // Ignore storage persistence requests in browsers that do not support it.
+    }
+
     return new Promise((resolve, reject) => {
       const req = indexedDB.open(DB_NAME, DB_VERSION)
 
@@ -36,6 +42,18 @@ class StorageService {
         resolve(null)
       }
     })
+  }
+
+  _mirrorKey(key) {
+    return `gs_${key}`
+  }
+
+  _settingKey(key) {
+    return `gs_setting_${key}`
+  }
+
+  _idbSettingId(key) {
+    return `setting:${key}`
   }
 
   // ---- IndexedDB helpers ----
@@ -83,19 +101,64 @@ class StorageService {
     })
   }
 
+  async _idbGetSetting(key) {
+    await this.ready
+    if (!this.db) return null
+    return new Promise((resolve, reject) => {
+      const tx = this.db.transaction('settings', 'readonly')
+      const req = tx.objectStore('settings').get(this._idbSettingId(key))
+      req.onsuccess = () => resolve(req.result?.value ?? null)
+      req.onerror = () => reject(req.error)
+    })
+  }
+
+  async _idbSetSetting(key, value) {
+    await this.ready
+    if (!this.db) return null
+    return new Promise((resolve, reject) => {
+      const tx = this.db.transaction('settings', 'readwrite')
+      const req = tx.objectStore('settings').put({ id: this._idbSettingId(key), key, value })
+      req.onsuccess = () => resolve(req.result)
+      req.onerror = () => reject(req.error)
+    })
+  }
+
+  async _idbDeleteSetting(key) {
+    await this.ready
+    if (!this.db) return null
+    return new Promise((resolve, reject) => {
+      const tx = this.db.transaction('settings', 'readwrite')
+      const req = tx.objectStore('settings').delete(this._idbSettingId(key))
+      req.onsuccess = () => resolve()
+      req.onerror = () => reject(req.error)
+    })
+  }
+
   // ---- localStorage helpers ----
   _lsGet(key) {
-    try { return JSON.parse(localStorage.getItem(`gs_${key}`)) || [] } catch { return [] }
+    try { return JSON.parse(localStorage.getItem(this._mirrorKey(key))) || [] } catch { return [] }
   }
   _lsSet(key, val) {
-    try { localStorage.setItem(`gs_${key}`, JSON.stringify(val)) } catch (e) { console.error(e) }
+    try { localStorage.setItem(this._mirrorKey(key), JSON.stringify(val)) } catch (e) { console.error(e) }
+  }
+  _lsGetSetting(key, defaultVal = null) {
+    try {
+      const val = localStorage.getItem(this._settingKey(key))
+      return val !== null ? JSON.parse(val) : defaultVal
+    } catch {
+      return defaultVal
+    }
+  }
+  _lsSetSetting(key, value) {
+    try { localStorage.setItem(this._settingKey(key), JSON.stringify(value)) } catch (e) { console.error(e) }
   }
 
   // ---- Public API ----
   async getAll(store) {
     await this.ready
     if (this.db) {
-      return this._idbGetAll(store)
+      const items = await this._idbGetAll(store)
+      if (Array.isArray(items) && items.length > 0) return items
     }
     return this._lsGet(store)
   }
@@ -104,13 +167,12 @@ class StorageService {
     await this.ready
     if (this.db) {
       await this._idbPut(store, item)
-    } else {
-      const all = this._lsGet(store)
-      const idx = all.findIndex((x) => x.id === item.id)
-      if (idx >= 0) all[idx] = item
-      else all.push(item)
-      this._lsSet(store, all)
     }
+    const mirror = this.db ? (await this._idbGetAll(store)) || [] : this._lsGet(store)
+    const idx = mirror.findIndex((x) => x.id === item.id)
+    if (idx >= 0) mirror[idx] = item
+    else mirror.push(item)
+    this._lsSet(store, mirror)
     return item
   }
 
@@ -118,10 +180,9 @@ class StorageService {
     await this.ready
     if (this.db) {
       await this._idbDelete(store, id)
-    } else {
-      const all = this._lsGet(store).filter((x) => x.id !== id)
-      this._lsSet(store, all)
     }
+    const mirror = this.db ? (await this._idbGetAll(store)) || [] : this._lsGet(store)
+    this._lsSet(store, mirror.filter((x) => x.id !== id))
   }
 
   async bulkSave(store, items) {
@@ -129,21 +190,29 @@ class StorageService {
     if (this.db) {
       await this._idbClear(store)
       for (const item of items) await this._idbPut(store, item)
-    } else {
-      this._lsSet(store, items)
     }
+    this._lsSet(store, items)
   }
 
   async getSetting(key, defaultVal = null) {
     await this.ready
     try {
-      const val = localStorage.getItem(`gs_setting_${key}`)
-      return val !== null ? JSON.parse(val) : defaultVal
+      if (this.db) {
+        const idbVal = await this._idbGetSetting(key)
+        if (idbVal !== null && idbVal !== undefined) return idbVal
+      }
+      return this._lsGetSetting(key, defaultVal)
     } catch { return defaultVal }
   }
 
   async setSetting(key, value) {
-    try { localStorage.setItem(`gs_setting_${key}`, JSON.stringify(value)) } catch (e) { console.error(e) }
+    try {
+      if (this.db) await this._idbSetSetting(key, value)
+      this._lsSetSetting(key, value)
+    } catch (e) {
+      console.error(e)
+      this._lsSetSetting(key, value)
+    }
   }
 
   async exportAll() {
@@ -181,10 +250,13 @@ class StorageService {
   async clearAll() {
     for (const store of STORES) {
       if (this.db) await this._idbClear(store)
-      else localStorage.removeItem(`gs_${store}`)
+      else localStorage.removeItem(this._mirrorKey(store))
     }
     const settingKeys = ['theme', 'streak', 'lastActive']
-    settingKeys.forEach((k) => localStorage.removeItem(`gs_setting_${k}`))
+    settingKeys.forEach((k) => {
+      localStorage.removeItem(this._settingKey(k))
+      if (this.db) this._idbDeleteSetting(k).catch(() => {})
+    })
   }
 }
 

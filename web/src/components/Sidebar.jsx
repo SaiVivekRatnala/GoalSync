@@ -12,7 +12,7 @@ const NAV = [
   { id: 'backup',    icon: '⊞', label: 'Backup' },
 ]
 
-export default function Sidebar({ page, onNavigate }) {
+export default function Sidebar({ page, onNavigate, user, onLogout }) {
   const { streak, theme, toggleTheme, tasks } = useApp()
   const [collapsed, setCollapsed] = useState(false)
 
@@ -40,6 +40,15 @@ export default function Sidebar({ page, onNavigate }) {
       {/* Bottom */}
       {!collapsed && (
         <div style={{ padding: '10px 10px 14px', borderTop: '1px solid var(--border)' }}>
+          {user && (
+            <div className="sidebar-user">
+              <div className="sidebar-user__avatar">{user.username?.slice(0, 1).toUpperCase()}</div>
+              <div style={{ minWidth: 0, flex: 1 }}>
+                <div className="sidebar-user__name">{user.username}</div>
+                <div className="sidebar-user__meta">Signed in</div>
+              </div>
+            </div>
+          )}
           <div className="streak-chip" style={{ marginBottom: 10 }}>
             <div style={{ fontFamily: 'Syne,sans-serif', fontSize: 26, fontWeight: 800, color: 'var(--accent2)', lineHeight: 1 }}>{streak}</div>
             <div style={{ fontSize: 11, color: 'var(--text3)', marginTop: 2 }}>🔥 Day Streak</div>
@@ -53,6 +62,11 @@ export default function Sidebar({ page, onNavigate }) {
             </div>
             <span style={{ fontSize: 11, color: 'var(--text3)' }}>🌙</span>
           </div>
+          {onLogout && (
+            <button className="btn btn-ghost" style={{ width: '100%', marginTop: 12, justifyContent: 'center' }} onClick={onLogout}>
+              Sign out
+            </button>
+          )}
         </div>
       )}
     </div>

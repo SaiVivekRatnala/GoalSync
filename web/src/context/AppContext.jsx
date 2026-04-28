@@ -10,6 +10,7 @@ const initialState = {
   streak: 0,
   lastActive: '',
   theme: 'dark',
+  seeded: false,
   loading: true,
   focusTask: null,
   toasts: [],
@@ -30,6 +31,8 @@ function reducer(state, action) {
       return { ...state, streak: action.payload }
     case 'SET_THEME':
       return { ...state, theme: action.payload }
+    case 'SET_SEEDED':
+      return { ...state, seeded: action.payload }
     case 'SET_FOCUS':
       return { ...state, focusTask: action.payload }
     case 'ADD_TOAST':
@@ -47,22 +50,28 @@ export function AppProvider({ children }) {
   // Load all data from IndexedDB on mount
   useEffect(() => {
     async function loadData() {
-      const [tasks, goals, reflections, theme, streak, lastActive] = await Promise.all([
-        storage.getAll('tasks'),
-        storage.getAll('goals'),
-        storage.getAll('reflections'),
-        storage.getSetting('theme', 'dark'),
-        storage.getSetting('streak', 0),
-        storage.getSetting('lastActive', ''),
-      ])
+      try {
+        const [tasks, goals, reflections, theme, streak, lastActive, seeded] = await Promise.all([
+          storage.getAll('tasks'),
+          storage.getAll('goals'),
+          storage.getAll('reflections'),
+          storage.getSetting('theme', 'dark'),
+          storage.getSetting('streak', 0),
+          storage.getSetting('lastActive', ''),
+          storage.getSetting('seeded', false),
+        ])
 
-      dispatch({
-        type: 'LOAD',
-        payload: { tasks, goals, reflections, theme, streak, lastActive },
-      })
+        dispatch({
+          type: 'LOAD',
+          payload: { tasks, goals, reflections, theme, streak, lastActive, seeded },
+        })
 
-      // Apply theme
-      document.documentElement.classList.toggle('light', theme === 'light')
+        // Apply theme
+        document.documentElement.classList.toggle('light', theme === 'light')
+      } catch (error) {
+        console.error('Failed to load app data:', error)
+        dispatch({ type: 'LOAD', payload: { tasks: [], goals: [], reflections: [], theme: 'dark', streak: 0, lastActive: '', seeded: false } })
+      }
     }
     loadData()
   }, [])
@@ -74,6 +83,12 @@ export function AppProvider({ children }) {
       storage.setSetting('theme', state.theme)
     }
   }, [state.theme, state.loading])
+
+  useEffect(() => {
+    if (!state.loading) {
+      storage.setSetting('seeded', state.seeded)
+    }
+  }, [state.seeded, state.loading])
 
   // ---- Task Actions ----
   const saveTask = useCallback(async (task) => {
@@ -220,6 +235,8 @@ export function AppProvider({ children }) {
     saveGoal, deleteGoal, toggleMilestone,
     saveReflection,
     updateStreak, toggleTheme,
+    seeded: state.seeded,
+    setSeeded: (value) => dispatch({ type: 'SET_SEEDED', payload: value }),
     addToast,
     setFocusTask,
     exportData, importData, clearAllData,

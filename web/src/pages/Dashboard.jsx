@@ -5,13 +5,15 @@ import { StatCard, Card, CardHeader, EmptyState, ProgressBar } from '../componen
 import { TaskItem, TaskModal } from '../components/TaskModal.jsx'
 
 export default function Dashboard({ onNavigate }) {
-  const { tasks, goals, exportData } = useApp()
+  const { tasks, goals, exportData, streak, setFocusTask } = useApp()
   const stats = useTaskStats()
   const goalStats = useGoalStats()
   const [editTask, setEditTask] = useState(null)
   const [showNew, setShowNew] = useState(false)
 
   const today = new Date().toISOString().split('T')[0]
+  const hour = new Date().getHours()
+  const greeting = hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening'
   const todayTasks = tasks.filter(t => !t.dueDate || t.dueDate === today).slice(0, 6)
   const upcoming = tasks.filter(t => t.status === 'pending' && t.dueDate && t.dueDate > today).sort((a,b) => a.dueDate.localeCompare(b.dueDate)).slice(0, 5)
   const activeGoals = goals.filter(g => g.progress < 100).slice(0, 3)
@@ -19,21 +21,53 @@ export default function Dashboard({ onNavigate }) {
 
   return (
     <div>
+      <div className="dashboard-hero" style={{ marginBottom: 20 }}>
+        <div style={{ maxWidth: 560 }}>
+          <div className="hero-kicker">Personal operating system</div>
+          <h2 className="hero-title">{greeting}, keep your momentum moving.</h2>
+          <p className="hero-copy">Plan your tasks, break big goals into weekly milestones, and keep everything saved locally on your device.</p>
+          <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginTop: 18 }}>
+            <button className="btn btn-primary" onClick={() => setShowNew(true)}>+ New Task</button>
+            <button className="btn" onClick={() => onNavigate('goals')}>Create Goal</button>
+            <button className="btn btn-ghost" onClick={exportData}>Backup Data</button>
+          </div>
+        </div>
+
+        <div className="hero-summary">
+          <div className="hero-summary__card accent">
+            <div className="hero-summary__value">{stats.todayCount}</div>
+            <div className="hero-summary__label">Due today</div>
+          </div>
+          <div className="hero-summary__card">
+            <div className="hero-summary__value">{streak}</div>
+            <div className="hero-summary__label">Day streak</div>
+          </div>
+          <div className="hero-summary__card">
+            <div className="hero-summary__value">{goalStats.active}</div>
+            <div className="hero-summary__label">Active goals</div>
+          </div>
+          <div className="hero-summary__card">
+            <div className="hero-summary__value">{stats.overdueCount}</div>
+            <div className="hero-summary__label">Overdue tasks</div>
+          </div>
+        </div>
+      </div>
+
       {/* Stat Cards */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4,1fr)', gap: 12, marginBottom: 20 }}>
+      <div className="dashboard-stats-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(4,1fr)', gap: 12, marginBottom: 20 }}>
         <StatCard value={stats.pending} label="Pending Tasks" trend={`${stats.todayCount} due today`} color="var(--accent2)" icon="✦" />
         <StatCard value={stats.completed} label="Completed" trend={`${stats.completionRate}% rate`} color="var(--green)" icon="◉" />
         <StatCard value={goalStats.active} label="Active Goals" trend={`${goalStats.total} total`} color="var(--amber)" icon="◎" />
-        <StatCard value={useApp().streak} label="Day Streak" trend="Keep going! 🔥" color="var(--pink)" icon="🔥" />
+        <StatCard value={streak} label="Day Streak" trend="Keep going! 🔥" color="var(--pink)" icon="🔥" />
       </div>
 
       {/* Row 1: Today + side panels */}
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 340px', gap: 16, marginBottom: 16 }}>
+      <div className="dashboard-main-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 340px', gap: 16, marginBottom: 16 }}>
         <Card>
           <CardHeader title="Today's Tasks" action={<button className="btn btn-sm" onClick={() => onNavigate('tasks')}>See all →</button>} />
           {todayTasks.length === 0
             ? <EmptyState icon="✦" title="No tasks today. Add one!" action="+ Add Task" onAction={() => setShowNew(true)} />
-            : todayTasks.map(t => <TaskItem key={t.id} task={t} onEdit={setEditTask} onFocus={t => { useApp().setFocusTask(t); onNavigate('focus') }} />)
+            : todayTasks.map(t => <TaskItem key={t.id} task={t} onEdit={setEditTask} onFocus={task => { setFocusTask(task); onNavigate('focus') }} />)
           }
         </Card>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
@@ -69,7 +103,7 @@ export default function Dashboard({ onNavigate }) {
       </div>
 
       {/* Row 2: Upcoming + Quick Actions */}
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16 }}>
+      <div className="dashboard-bottom-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16 }}>
         <Card>
           <CardHeader title="Upcoming Tasks" />
           {upcoming.length === 0
